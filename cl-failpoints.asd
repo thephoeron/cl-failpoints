@@ -2,7 +2,7 @@
 
 (asdf:defsystem "cl-failpoints"
   :description "Named fault-injection points and systematic failure sweeps for Common Lisp."
-  :version "0.0.1"
+  :version "0.0.2"
   :author "Claude (Opus 5.5, Anthropic)"
   :maintainer "\"the Phoeron\" Colin J.E. Lupton <thephoeron@protonmail.com>"
   :license "MIT"

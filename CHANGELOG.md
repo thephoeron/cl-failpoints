@@ -2,7 +2,7 @@
 
 All notable changes to cl-failpoints. Versions follow [Semantic Versioning 2.0.0](https://semver.org/).
 
-## 0.0.2 (unreleased)
+## 0.0.2 (2026-12-28)
 
 A maintenance review. The API is unchanged: the same 54 exported symbols, with the same behaviour apart from the fix below.
 
@@ -22,6 +22,6 @@ A maintenance review. The API is unchanged: the same 54 exported symbols, with t
 - The tests use cl-falsify instead of Parachute: 78 tests in place of 64, every old check kept, with seeded trials over drawn inputs, a statistical test of `:probability`, hostile input for the configuration parser, and a test of the exported API. The environment-variable test now runs wherever UIOP can set a variable, not on SBCL only.
 - The README's environment section no longer says the parser doesn't use the Lisp reader: it hands the reader number tokens it has already checked, with `*read-eval*` off.
 
-## 0.0.1 (2026-11-28)
+## 0.0.1 (2026-11-28, not tagged)
 
 The first version.
