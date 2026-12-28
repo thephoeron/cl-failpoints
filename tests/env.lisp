@@ -107,16 +107,34 @@
   (expect (error-position "test/plain=return(1e)"))
   (expect (not (find-symbol "1E" '#:cl-failpoints/tests))))
 
+(defparameter +spec-pieces+
+  '(("test/plain" "test/two-values" "cl-failpoints/tests::test/plain" "x" "" ":k" "cl:::list")
+    ("=" " = " "" "==")
+    ("" "2>" "50%" "3*" "1/0>" "0/0%" "1e99999%" "150%" "-1*" "1.5>" "2>2>" "1e-3%")
+    ("off" "break" "error" "return" "sleep" "call" "invoke-restart" "explode" "")
+    ("" "()" "(" ")" "(1" "(1/0)" "(1e99999)" "(:k, \"s\")" "(\"a\\" "(cl:list, 3/4)" "(#.x)"
+     "(1,,2)" "(-0.5e+2)" "(surely-not-interned-xyzzy)")
+    ("" ";" "; test/plain=off" ";;" "(" "\""))
+  "Pieces of configuration strings, one list for each part of an entry, in
+order: names, equals signs, modifiers, actions, argument lists, and what
+follows.  Many are malformed on purpose.")
+
 (defun spec-strings ()
-  "Strings of up to 24 characters from the configuration grammar's own
-characters, digits and a few letters: mostly malformed specs."
+  "Configuration strings built from one piece of each part of +SPEC-PIECES+,
+with up to two characters then replaced by characters of the grammar:
+mostly malformed, often in their numbers."
   (make-generator
    (lambda (prng)
-     (let ((alphabet "test/plain=offreturn()\",;:>%*+-./1234567890eE #\\"))
-       (coerce (loop repeat (prng-below prng 25)
-                     collect (char alphabet (prng-below prng (length alphabet))))
-               'string)))
-   "strings of the grammar's characters"))
+     (let* ((alphabet "test/plain=offreturn()\",;:>%*+-./1234567890eE #\\")
+            (text (apply #'concatenate 'string
+                         (mapcar (lambda (choices) (nth (prng-below prng (length choices)) choices))
+                                 +spec-pieces+))))
+       (when (plusp (length text))
+         (dotimes (i (prng-below prng 3))
+           (setf (char text (prng-below prng (length text)))
+                 (char alphabet (prng-below prng (length alphabet))))))
+       text))
+   "configuration strings, mostly malformed"))
 
 (defun count-symbols (package)
   "How many symbols PACKAGE has, its own and inherited."

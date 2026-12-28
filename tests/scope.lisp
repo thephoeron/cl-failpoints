@@ -119,13 +119,19 @@ of calls that didn't return :NORMAL."
       (expect-equal fired (triggers-of 'test/plain)))))
 
 (deftest concurrent-scopes-are-separate
-    (:suite scope :claim "Each thread's scope keeps its own :TIMES count: eight threads, three firings each")
-  (let ((total 0) (lock (bt:make-lock)))
-    (mapc #'bt:join-thread
-          (loop repeat 8
-                collect (bt:make-thread
-                         (lambda ()
-                           (let ((n (failpoints:with-failpoints ((test/plain '(:return :x) :times 3))
-                                      (count :fired (run-n 10 #'plain-site)))))
-                             (bt:with-lock-held (lock) (incf total n)))))))
+    (:suite scope :claim "Each thread's scope keeps its own :TIMES count: eight threads, all inside their scopes at once, three firings each")
+  (let ((total 0) (lock (bt:make-lock))
+        (ready (bt:make-semaphore)) (start (bt:make-semaphore)))
+    (let ((threads (loop repeat 8
+                         collect (bt:make-thread
+                                  (lambda ()
+                                    (let ((n (failpoints:with-failpoints ((test/plain '(:return :x) :times 3))
+                                               ;; Every thread enters its scope before any hits the site.
+                                               (bt:signal-semaphore ready)
+                                               (bt:wait-on-semaphore start)
+                                               (count :fired (run-n 10 #'plain-site)))))
+                                      (bt:with-lock-held (lock) (incf total n))))))))
+      (dotimes (i 8) (bt:wait-on-semaphore ready))
+      (dotimes (i 8) (bt:signal-semaphore start))
+      (mapc #'bt:join-thread threads))
     (expect-equal 24 total)))

@@ -58,14 +58,37 @@ MAJOR.MINOR.PATCH, with no leading zeros."
     (expect-equal (sort (copy-list +exports+) #'string<) (sort external #'string<)))
   (expect (eq (find-package '#:cl-failpoints) (find-package '#:failpoints))))
 
+(defstruct (docstring-probe (:constructor nil) (:copier nil) (:predicate nil))
+  "A structure whose one accessor is given a docstring, to see whether this
+Lisp keeps it."
+  (slot nil))
+
+(setf (documentation 'docstring-probe-slot 'function) "A docstring this Lisp may drop.")
+
+(defun keeps-accessor-docstrings-p ()
+  "True when this Lisp keeps a docstring set on a structure accessor.  The
+standard lets an implementation drop docstrings (CLHS DOCUMENTATION); ECL
+21.2.1 drops these."
+  (stringp (documentation 'docstring-probe-slot 'function)))
+
+(defun structure-accessor-name-p (name)
+  "True when NAME is the name of an exported structure accessor."
+  (some (lambda (prefix) (and (> (length name) (length prefix))
+                              (string= prefix name :end2 (length prefix))))
+        '("SWEEP-RUN-" "SWEEP-REPORT-" "COVERAGE-REPORT-")))
+
 (deftest operators-are-defined-and-documented
-    (:suite api :claim "Every exported name that isn't a type or the seed variable names a function or macro with a docstring")
+    (:suite api :claim "Every exported name that isn't a type or the seed variable names a function or macro with a docstring, structure accessors included where this Lisp keeps their docstrings")
+  (observe :keeps-accessor-docstrings (keeps-accessor-docstrings-p))
   (dolist (name +exports+)
     (unless (or (member name +types+ :test #'string=) (string= name "*FAILPOINT-SEED*"))
       (let ((symbol (exported name)))
         (expect (fboundp symbol) (format nil "~A is fbound" name))
-        (expect (stringp (documentation symbol 'function))
-                (format nil "~A has a docstring" name))))))
+        (when (or (keeps-accessor-docstrings-p)
+                  (not (structure-accessor-name-p name))
+                  (string= name "SWEEP-REPORT-FAILURES"))
+          (expect (stringp (documentation symbol 'function))
+                  (format nil "~A has a docstring" name)))))))
 
 (deftest types-and-variable-are-documented
     (:suite api :claim "The exported types are classes with docstrings, and *FAILPOINT-SEED* is a bound, documented integer")
