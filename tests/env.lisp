@@ -142,15 +142,21 @@ mostly malformed, often in their numbers."
 
 (deftest hostile-specs-fail-cleanly
     (:suite env :trials 300 :evidence (:max-failure-rate 1/100)
-     :claim "Any string either parses to a list of specs or signals INVALID-FAILPOINT-SPEC, never another condition, and interns nothing")
+     :claim "Any string either parses to a list of specs or signals INVALID-FAILPOINT-SPEC, never another condition, and interns nothing in the package it reads bare names in")
   (with-factors ((text (spec-strings)))
-    (let ((before (count-symbols '#:cl-failpoints/tests))
-          (outcome (handler-case (progn (parse text) :parsed)
-                     (failpoints:invalid-failpoint-spec () :invalid)
-                     (serious-condition (c) (type-of c)))))
+    ;; A fresh, empty package for each trial, so that a symbol a failed
+    ;; trial interned can't hide the same fault when the trial is replayed.
+    (let* ((package (make-package (symbol-name (gensym "CL-FAILPOINTS-HOSTILE-")) :use '()))
+           (outcome (unwind-protect
+                         (handler-case
+                             (progn (failpoints:parse-failpoint-spec text :package package) :parsed)
+                           (failpoints:invalid-failpoint-spec () :invalid)
+                           (serious-condition (c) (type-of c)))
+                      (observe :interned (count-symbols package))
+                      (expect-equal 0 (count-symbols package) :description "nothing was interned")
+                      (delete-package package))))
       (observe :outcome outcome)
-      (expect (member outcome '(:parsed :invalid)) (format nil "~S gave ~S" text outcome))
-      (expect-equal before (count-symbols '#:cl-failpoints/tests)))))
+      (expect (member outcome '(:parsed :invalid)) (format nil "~S gave ~S" text outcome)))))
 
 (deftest written-specs-read-back
     (:suite env :trials 150 :evidence (:max-failure-rate 1/50)

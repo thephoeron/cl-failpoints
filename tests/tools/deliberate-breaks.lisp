@@ -522,17 +522,25 @@ after the tests are compiled instead."
           when (and (> (length line) 8) (string= "VERDICT " line :end2 8))
             collect (subseq line 8))))
 
+;;; With the environment variable BREAKS set, only the breaks whose
+;;; descriptions contain its value run, and the check that every test is
+;;; aimed at is left out.
+
 (let* ((failures 0) (n 0) (checks 0)
+       (only (let ((value (uiop:getenv "BREAKS"))) (and value (plusp (length value)) value)))
+       (breaks (if only
+                   (remove-if-not (lambda (b) (search only (first b) :test #'char-equal)) *breaks*)
+                   *breaks*))
        (all-tests (remove-if #'cl-falsify:test-pending
                              (cl-falsify:list-tests 'cl-failpoints/tests:all)))
        (untargeted (set-difference (mapcar (lambda (test) (symbol-name (cl-falsify:test-name test)))
                                            all-tests)
                                    (loop for b in *breaks* append (third b))
                                    :test #'string=)))
-  (when untargeted
+  (when (and untargeted (not only))
     (format t "~&No break is aimed at: ~{~A~^, ~}~%" untargeted)
     (incf failures))
-  (dolist (b *breaks*)
+  (dolist (b breaks)
     (destructuring-bind (description form tests) b
       (incf n)
       (incf checks (length tests))
