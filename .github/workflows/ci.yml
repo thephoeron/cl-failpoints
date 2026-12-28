@@ -1,9 +1,14 @@
-# Run the tests of cl-failpoints on seven Common Lisp implementations on
+# Run the tests of cl-failpoints on five Common Lisp implementations on
 # Linux, each installed from its most recent binary release (Clasp from its
 # developers' nightly package, as it has no release binary). Each
 # implementation is a job of its own, so each shows its own result. The job
 # for SBCL decides whether the run passes: the others have continue-on-error,
 # so that a failure there shows on that job and doesn't fail the run.
+#
+# CLISP and CMUCL are left out because the dependency bordeaux-threads
+# doesn't load on them: Ubuntu's CLISP has no threads, which
+# bordeaux-threads 0.9.4 requires (issue 2), and its API v2 has no
+# compare-and-swap for CMUCL 21f (issue 3).
 #
 # It runs when Lisp source, a system definition or the CI itself changes, on a
 # push to main and on a pull request, and whenever it is started by hand.
@@ -35,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lisp: [sbcl, ccl, ecl, abcl, clasp, clisp, cmucl]
+        lisp: [sbcl, ccl, ecl, abcl, clasp]
     steps:
       - name: Check out cl-failpoints
         uses: actions/checkout@v4
