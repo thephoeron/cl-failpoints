@@ -194,7 +194,7 @@ mostly malformed, often in their numbers."
 
 (defun set-environment-variable (name value)
   "Set the environment variable NAME to VALUE with UIOP, returning true, or
-return NIL where UIOP can't set one on this Lisp (ABCL, Clasp)."
+return NIL where UIOP can't set one on this Lisp (ABCL, for one)."
   (handler-case (progn (setf (uiop:getenv name) value) t)
     (error () nil)))
 
