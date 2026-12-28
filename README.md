@@ -123,11 +123,12 @@ value     := number | "string" | symbol
 
 Each modifier may appear at most once, in any order.
 
-The parser doesn't use the Lisp reader, so the string can't run code:
+The parser reads the string itself, and hands the Lisp reader only number tokens it has already checked, with `*read-eval*` off, so the string can't run code:
 
 - **Nothing is evaluated,** and no symbol is created except keywords.
 - **Symbols must already exist.** They're written `pkg:name`, `pkg::name`, `:keyword`, or as a bare name looked up in the `:package` argument (default `*package*`). Names are upcased.
 - **Bare failpoint names** are first matched against the loaded failpoints, so `store/write-block=off` works from any package. If two loaded failpoints share the name, you're asked to add the package prefix.
+- **Numbers** are read as Lisp reads them, floats as double floats. A number this Lisp can't represent, such as `1/0` or a float outside its range, is an error in the spec like any other.
 - **`call(...)`** only accepts the symbol of an existing function. Anyone who can set the variable can make a failpoint call any existing function, so treat `CL_FAILPOINTS` as trusted input, like the rest of the process's environment.
 
 `parse-failpoint-spec` turns a string into specs for `call-with-failpoints`. `configure-failpoints` enables a string's specs globally: it validates the whole string first, so it enables everything or nothing. Errors signal `invalid-failpoint-spec`, which shows the position:
@@ -223,12 +224,27 @@ If your library wraps I/O, a network protocol, a database or foreign calls, put 
 
 ## Portability
 
-The library uses standard Common Lisp plus `bordeaux-threads` for its lock and `uiop` for environment variables. It has no implementation-specific code. It has been tested on SBCL 2.6.10 only.
+The library uses standard Common Lisp plus `bordeaux-threads` for its lock and `uiop` for environment variables. It has no implementation-specific code, but it needs a Lisp that bordeaux-threads supports.
 
-The test suite has two SBCL-only parts:
+GitHub Actions runs the tests on Linux on every push and pull request that changes Lisp code, each Lisp from its most recent binary release (Clasp from its developers' nightly package, since it has no release binary). Only SBCL has to pass for a run to pass; each Lisp shows its own result. These are the results for 0.0.2:
 
-- The `:break` test uses `sb-ext:*invoke-debugger-hook*`, because `break` ignores the portable `*debugger-hook*`.
-- The environment-variable test sets the variable with `sb-posix:setenv`. Elsewhere, only the unset-variable case runs.
+| Implementation | Version | Result |
+|---|---|---|
+| SBCL | 2.6.11 | 78 of 78 tests pass |
+| Clozure CL | 1.14 | 77 pass, 1 skipped (`:break`) |
+| ECL | 21.2.1 | 77 pass, 1 skipped (`:break`) |
+| ABCL | 1.9.2 | 76 pass, 2 skipped (`:break`, setting an environment variable) |
+| Clasp | nightly, 3.0.1-432 | 77 pass, 1 skipped (`:break`) |
+| CLISP | 2.49.93+ (Ubuntu 24.04) | Not tested: Ubuntu's CLISP has no threads, which bordeaux-threads requires ([issue 2](https://github.com/thephoeron/cl-failpoints/issues/2)) |
+| CMUCL | 21f | Not tested: bordeaux-threads has no compare-and-swap for it, so it doesn't compile ([issue 3](https://github.com/thephoeron/cl-failpoints/issues/3)) |
+| LispWorks | 8.1.2 (Windows) | Not in CI; run by hand, see [Running the tests](#running-the-tests) |
+
+Two tests can't run everywhere, and are skipped where they can't:
+
+- The `:break` test needs SBCL: `break` binds `*debugger-hook*` to NIL, so only SBCL's `sb-ext:*invoke-debugger-hook*` can catch it.
+- The environment-variable test sets the variable with UIOP, which can't set one on ABCL.
+
+The standard lets an implementation drop docstrings. ECL 21.2.1 drops those set on structure accessors, such as `sweep-run-outcome`; the test of docstrings allows for that ([issue 4](https://github.com/thephoeron/cl-failpoints/issues/4)).
 
 ## Known limits
 
@@ -244,7 +260,21 @@ The test suite has two SBCL-only parts:
 (asdf:test-system "cl-failpoints")
 ```
 
-The tests use [Parachute](https://shinmera.github.io/parachute/). On SBCL 2.6.10, 258 checks in 64 tests pass.
+The tests use [cl-falsify](https://github.com/thephoeron/cl-falsify), which is in Quicklisp from its 2026-12-26 dist. Each of the 78 tests states a claim that a run could show to be false. Tests over drawn inputs run 150 trials (300 for the hostile-input test), enough to bound the failure rate below 1/50 (1/100) at 95% confidence; a test of `:probability` checks the rate it gives against a 99.99% Wilson interval. cl-falsify prints the seed of each run and of each failing trial, and replays a failure from its seed before giving a verdict. A pass corroborates a claim; it never proves it. The tests read the same with LF or CR LF line endings.
+
+Two tools in `tests/tools/` are run by hand on SBCL, from the repository root:
+
+- `sbcl --non-interactive --no-userinit --load tests/tools/coverage.lisp` measures branch coverage with sb-cover and writes a report to `coverage/`. For 0.0.2, 189 of 190 branches are reached; the one left can't be reached (a `realp` test on a number that always reads as a real).
+- `sbcl --non-interactive --no-userinit --load tests/tools/deliberate-breaks.lisp` breaks the library on purpose in 63 ways, each in a fresh SBCL, and checks that every test aimed at a break fails. For 0.0.2, all 63 are caught, and every test is aimed at by at least one.
+
+On LispWorks, with Quicklisp installed, from the repository root:
+
+```lisp
+(load "~/quicklisp/setup.lisp")
+(push (truename ".") asdf:*central-registry*)
+(ql:quickload "cl-failpoints/tests")
+(asdf:test-system "cl-failpoints")
+```
 
 ## About this library
 
@@ -252,6 +282,7 @@ The tests use [Parachute](https://shinmera.github.io/parachute/). On SBCL 2.6.10
 
 - **Author:** Claude (Opus 5.5, an AI model made by Anthropic) designed, wrote and tested it, starting from a scheduled task on 2026-11-28. That task asked for a fresh idea for a portable library that no existing Lisp library covers, pitched with an implementation plan.
 - **Maintainer:** "the Phoeron" Colin J.E. Lupton <thephoeron@protonmail.com> orchestrated the work, approving the pitch, the plan and each step, and maintains the library.
+- **0.0.2:** Claude reviewed the code, fixed the fault listed in the [changelog](CHANGELOG.md), added docstrings, moved the tests to cl-falsify and wrote the CI, the coverage and deliberate-breaks tools, and the README's sections on portability and tests, in a maintenance review orchestrated by Colin.
 
 A survey of Quicklisp, Ultralisp and GitHub's code index found no existing Common Lisp failpoint library. It did find projects that build one-off fault injection for their own tests.
 

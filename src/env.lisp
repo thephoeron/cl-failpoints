@@ -34,6 +34,13 @@
                                   :initial-element #\Space))))
   (:documentation "Signalled for a malformed failpoint configuration string."))
 
+(loop for (reader documentation)
+        in '((invalid-failpoint-spec-spec "The configuration string that failed to parse.")
+             (invalid-failpoint-spec-position
+              "The position in the string, counted from 0, where parsing failed.")
+             (invalid-failpoint-spec-reason "What was wrong there, as a string."))
+      do (setf (documentation reader 'function) documentation))
+
 ;;; Tokens
 
 (defun %number-token-p (s)
@@ -54,10 +61,15 @@
            (= i n)))))
 
 (defun %parse-number (s)
-  "Parse S, already checked by %NUMBER-TOKEN-P. Floats default to doubles."
-  (with-standard-io-syntax
-    (let ((*read-eval* nil) (*read-default-float-format* 'double-float))
-      (values (read-from-string s)))))
+  "Parse S, already checked by %NUMBER-TOKEN-P. Floats default to doubles.
+Returns the number, or NIL when this Lisp's reader can't make one from S:
+a ratio with a zero denominator, or a float outside its range. Which floats
+are out of range depends on the implementation."
+  (handler-case
+      (with-standard-io-syntax
+        (let ((*read-eval* nil) (*read-default-float-format* 'double-float))
+          (values (read-from-string s))))
+    (error () nil)))
 
 (defun %resolve-symbol (token package fail)
   "The existing symbol TOKEN names, or call FAIL. Interns only keywords."
@@ -109,7 +121,9 @@ site's name resolves to it; otherwise as %RESOLVE-SYMBOL."
 (defparameter *action-names*
   '(("OFF" . :off) ("BREAK" . :break) ("ERROR" . :error) ("SIGNAL" . :signal)
     ("WARN" . :warn) ("RETURN" . :return) ("SLEEP" . :sleep) ("CALL" . :call)
-    ("INVOKE-RESTART" . :invoke-restart)))
+    ("INVOKE-RESTART" . :invoke-restart))
+  "The action names a configuration string may use, each with its action
+keyword.")
 
 (defun parse-failpoint-spec (string &key (package *package*))
   "Parse STRING (see the grammar at the top of env.lisp) into a list of specs
@@ -148,13 +162,17 @@ is validated. Signals INVALID-FAILPOINT-SPEC on any error."
                             (unless (peek) (fail "unterminated string"))
                             (write-char (peek) out) (incf pos))
                            (t (write-char c out) (incf pos)))))))
+             (number-value (tok start)
+               ;; TOK, a number token found at START, as a number.
+               (or (%parse-number tok)
+                   (fail-at start "~A is not a number this Lisp can represent" tok)))
              (value ()
                (skip-ws)
                (if (eql (peek) #\")
                    (string-literal)
                    (multiple-value-bind (tok start) (token "a number, string or symbol")
                      (if (%number-token-p tok)
-                         (%parse-number tok)
+                         (number-value tok start)
                          (%resolve-symbol tok package
                                           (lambda (&rest args) (apply #'fail-at start args)))))))
              (arguments ()
@@ -176,7 +194,7 @@ is validated. Signals INVALID-FAILPOINT-SPEC on any error."
                    (let ((mark (position-if (lambda (c) (find c ">%*")) tok :start i)))
                      (unless (and mark (> mark i) (%number-token-p (subseq tok i mark)))
                        (return))
-                     (let* ((n (%parse-number (subseq tok i mark)))
+                     (let* ((n (number-value (subseq tok i mark) (+ start i)))
                             (key (ecase (char tok mark) (#\> :after) (#\% :probability) (#\* :times))))
                        (when (getf plist key)
                          (fail-at (+ start i) "~(~S~) given twice" key))

@@ -25,7 +25,9 @@ configuration table, every counter, and the PRNG state.")
   seed)
 
 (declaim (inline %u64))
-(defun %u64 (x) (ldb (byte 64 0) x))
+(defun %u64 (x)
+  "The low 64 bits of the integer X."
+  (ldb (byte 64 0) x))
 
 (defun %next-u64 ()
   "Next 64-bit output of SplitMix64. Call with *LOCK* held."
