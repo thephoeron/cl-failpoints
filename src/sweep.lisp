@@ -17,6 +17,12 @@
                      (injected-failure-name c) (injected-failure-index c))))
   (:documentation "The error a sweep signals at each injected hit by default."))
 
+(loop for (reader documentation)
+        in '((injected-failure-name "The name of the failpoint where the failure was injected.")
+             (injected-failure-index
+              "The number, counted from 1, of the hit the sweep failed, or NIL."))
+      do (setf (documentation reader 'function) documentation))
+
 (defvar *outer-restarts* '()
   "Restarts that were already visible when recording or a sweep began. They
 belong to the caller, not the code under test, so they are not reported.")
@@ -32,6 +38,8 @@ innermost first, without NILs or duplicates."
    :from-end t))
 
 (defun %hit-record (name args)
+  "A plist recording one hit at the failpoint NAME: its context ARGS and the
+names of the restarts visible there."
   (list :name name :args (copy-list args) :restarts (%restart-names)))
 
 ;;; Recording
@@ -70,6 +78,23 @@ called. Configured failpoints still fire as usual."
   (baseline nil)             ; a SWEEP-RUN with INDEX NIL
   (hits '())                 ; the baseline's hits, as from RECORD-FAILPOINT-HITS
   (runs '()))                ; one SWEEP-RUN per injected hit
+
+(loop for (reader documentation)
+        in '((sweep-run-index "The number, counted from 1, of the hit this run failed; NIL for the baseline.")
+             (sweep-run-name "The name of the failpoint whose hit this run failed.")
+             (sweep-run-args "The context arguments the baseline saw at that hit.")
+             (sweep-run-restarts "The names of the restarts visible at the failed hit.")
+             (sweep-run-injected "True when the run reached the hit it was meant to fail.")
+             (sweep-run-outcome ":HANDLED when the thunk returned, :ESCAPED when a condition escaped it.")
+             (sweep-run-condition "The serious condition that escaped the thunk, or NIL.")
+             (sweep-run-check ":PASSED or :FAILED: whether the check signalled nothing after the run.")
+             (sweep-run-check-condition "The condition the check signalled, or NIL.")
+             (sweep-run-new-sites "The failpoints this run reached that the baseline never hit.")
+             (sweep-report-baseline "The SWEEP-RUN of the baseline, which failed no hit.")
+             (sweep-report-hits
+              "The baseline's hits, as plists (:NAME :ARGS :RESTARTS), in order.")
+             (sweep-report-runs "One SWEEP-RUN for each hit the sweep failed, in order."))
+      do (setf (documentation reader 'function) documentation))
 
 (defun sweep-report-failures (report)
   "The runs of REPORT, baseline first if it failed, whose check failed."

@@ -35,13 +35,22 @@ Called once per FAILPOINT form, at load time."
 
 (define-condition invalid-failpoint-action (error)
   ((action :initarg :action :reader invalid-failpoint-action-action)
-   (reason :initarg :reason :reader %reason))
+   (reason :initarg :reason :reader %reason
+           :documentation "Why the action or modifier is malformed, as a string."))
   (:report (lambda (c s)
              (format s "Invalid failpoint action ~S: ~A"
                      (invalid-failpoint-action-action c) (%reason c))))
   (:documentation "Signalled by ENABLE-FAILPOINT for a malformed action or modifier."))
 
+(setf (documentation 'invalid-failpoint-action-action 'function)
+      "The malformed action of an INVALID-FAILPOINT-ACTION.")
+(setf (documentation '%reason 'function)
+      "Why an INVALID-FAILPOINT-ACTION's action or modifier is malformed.")
+
 (defstruct (config (:constructor %make-config))
+  "How one failpoint is configured: its ACTION, its modifiers PROBABILITY,
+TIMES, AFTER and WHEN, and the counters SEEN and FIRED that the modifiers
+use."
   (action nil)
   (probability nil)
   (times nil)
@@ -95,6 +104,8 @@ Guarded by *LOCK*.")
                (values (gethash name *configs*)))))))
 
 (defun %invalid (action reason &rest args)
+  "Signal INVALID-FAILPOINT-ACTION for ACTION, with REASON, a format control,
+applied to ARGS."
   (error 'invalid-failpoint-action :action action
                                    :reason (apply #'format nil reason args)))
 
@@ -237,6 +248,7 @@ See CALL-WITH-FAILPOINTS for the scoping rules."
 ;;; Registry queries
 
 (defun %site-plist (site)
+  "The plist describing SITE that FIND-FAILPOINT and LIST-FAILPOINTS return."
   (list :name (site-name site)
         :files (reverse (site-files site))
         :documentation (site-documentation site)
@@ -291,6 +303,9 @@ it, so :AFTER and :TIMES stay exact across threads."
            t))))
 
 (defun %perform (name action args body)
+  "Perform ACTION, already validated, at the failpoint NAME, whose context
+arguments are ARGS and whose normal code is the thunk BODY. Returns what
+the action returns, or BODY's values for the actions that run it."
   (if (symbolp action)
       (ecase action
         (:off (funcall body))

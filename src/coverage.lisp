@@ -15,7 +15,11 @@
 (:NAME :FILES :HITS :TRIGGERS), sorted by name."
   (entries '() :read-only t))
 
+(setf (documentation 'coverage-report-entries 'function)
+      "The plists (:NAME :FILES :HITS :TRIGGERS) of a COVERAGE-REPORT, sorted by name.")
+
 (defun %names-where (report predicate)
+  "The names of the entries of REPORT for which PREDICATE is true."
   (loop for entry in (coverage-report-entries report)
         when (funcall predicate entry) collect (getf entry :name)))
 
@@ -42,6 +46,7 @@ error paths whose failure handling was not exercised."
                                         (zerop (getf e :triggers))))))
 
 (defun %percent (part whole)
+  "PART as a whole-number percentage of WHOLE, or 0 when WHOLE is 0."
   (if (zerop whole) 0 (round (* 100 part) whole)))
 
 (defmethod print-object ((report coverage-report) stream)
@@ -51,6 +56,7 @@ error paths whose failure handling was not exercised."
               n (length (coverage-reached report)) (length (coverage-triggered report))))))
 
 (defun %site-in-packages-p (name packages)
+  "True when PACKAGES is empty or holds the home package of the symbol NAME."
   (or (null packages)
       (member (symbol-package name) packages :test #'eq)))
 
