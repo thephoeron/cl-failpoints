@@ -1,145 +1,130 @@
-;;;; tests/scope.lisp — WITH-FAILPOINTS scoping and thread safety.
+;;;; tests/scope.lisp -- WITH-FAILPOINTS scoping, and global state under threads.
+
+;;;; Copyright (c) 2026, the cl-failpoints authors.  MIT License; see LICENSE.
 
 (in-package #:cl-failpoints/tests)
 
-(defun in-thread (fn)
-  "Run FN in a new thread and return its value."
-  (bt:join-thread (bt:make-thread fn :name "cl-failpoints test")))
+(deftest scoped-enable
+    (:suite scope :claim "WITH-FAILPOINTS enables a failpoint for its body only, ending on a normal return and on a non-local exit")
+  (expect-equal :x (failpoints:with-failpoints ((test/plain '(:return :x)))
+                     (plain-site)))
+  (expect-equal :normal (plain-site))
+  (catch 'out
+    (failpoints:with-failpoints ((test/plain '(:return :x)))
+      (throw 'out nil)))
+  (expect-equal :normal (plain-site))
+  (expect-equal nil (failpoints:failpoint-enabled-p 'test/plain)))
 
-(define-test scope
-  :parent cl-failpoints/tests)
+(deftest scoped-forms-are-evaluated
+    (:suite scope :claim "The action and modifier forms of WITH-FAILPOINTS are evaluated, the name is not")
+  (let ((action (list :return :from-variable))
+        (n 1))
+    (failpoints:with-failpoints ((test/plain action :times n))
+      (expect-equal :from-variable (plain-site))
+      (expect-equal :normal (plain-site)))))
 
-(define-test scoped-enable
-  :parent scope
-  (clean
-    (is eq :x (fp:with-failpoints ((test/plain '(:return :x)))
-                (plain-site)))
-    ;; Ends with the scope, including on a non-local exit.
-    (is eq :normal (plain-site))
-    (catch 'out
-      (fp:with-failpoints ((test/plain '(:return :x)))
-        (throw 'out nil)))
-    (is eq :normal (plain-site))
-    (is eq nil (fp:failpoint-enabled-p 'test/plain))))
+(deftest scoped-modifiers
+    (:suite scope :claim "Modifiers work in a scope as they do globally")
+  (failpoints:with-failpoints ((test/plain '(:return :x) :after 1 :times 1))
+    (expect-equal '(:normal :fired :normal) (run-n 3 #'plain-site))))
 
-(define-test scoped-forms-are-evaluated
-  :parent scope
-  (clean
-    (let ((action (list :return :from-variable))
-          (n 1))
-      (fp:with-failpoints ((test/plain action :times n))
-        (is eq :from-variable (plain-site))
-        (is eq :normal (plain-site))))))
+(deftest scoped-nesting
+    (:suite scope :claim "An inner scope shadows an outer one for its body only")
+  (failpoints:with-failpoints ((test/plain '(:return :outer)))
+    (expect-equal :outer (plain-site))
+    (failpoints:with-failpoints ((test/plain '(:return :inner)))
+      (expect-equal :inner (plain-site)))
+    (expect-equal :outer (plain-site))))
 
-(define-test scoped-modifiers
-  :parent scope
-  (clean
-    (fp:with-failpoints ((test/plain '(:return :x) :after 1 :times 1))
-      (is equal '(:normal :fired :normal) (run-n 3 #'plain-site)))))
+(deftest scoped-shadows-global
+    (:suite scope :claim "A scope shadows a global configuration, and FIND-FAILPOINT and FAILPOINT-ENABLED-P report the scope's action")
+  (failpoints:enable-failpoint 'test/plain '(:return :global))
+  (failpoints:with-failpoints ((test/plain :off))
+    (expect-equal :normal (plain-site))
+    (expect-equal :off (failpoints:failpoint-enabled-p 'test/plain))
+    (expect-equal :off (getf (site-entry 'test/plain) :action)))
+  (expect-equal :global (plain-site)))
 
-(define-test scoped-nesting
-  :parent scope
-  (clean
-    (fp:with-failpoints ((test/plain '(:return :outer)))
-      (is eq :outer (plain-site))
-      (fp:with-failpoints ((test/plain '(:return :inner)))
-        (is eq :inner (plain-site)))
-      (is eq :outer (plain-site)))))
+(deftest global-change-inside-scope
+    (:suite scope :claim "Enabling or disabling globally inside a scope changes the global state, which outlives the scope")
+  (failpoints:with-failpoints ((test/plain '(:return :x)))
+    (failpoints:enable-failpoint 'test/two-values '(:return :global)))
+  (expect-equal :global (two-values))
+  (failpoints:with-failpoints ((test/plain '(:return :x)))
+    (failpoints:disable-failpoint 'test/two-values))
+  (expect-values '(1 2) (two-values)))
 
-(define-test scoped-shadows-global
-  :parent scope
-  (clean
-    (fp:enable-failpoint 'test/plain '(:return :global))
-    (fp:with-failpoints ((test/plain :off))
-      (is eq :normal (plain-site))
-      (is eq :off (fp:failpoint-enabled-p 'test/plain))
-      (is eq :off (getf (fp:find-failpoint 'test/plain) :action)))
-    (is eq :global (plain-site))))
+(deftest scoped-invalid-spec
+    (:suite scope :claim "A scope validates every spec before its body runs, and its macro refuses a NIL name")
+  (let ((ran nil))
+    (expect-signals failpoints:invalid-failpoint-action
+                    (failpoints:with-failpoints ((test/plain :off) (test/two-values '(:explode)))
+                      (setf ran t)))
+    (expect (not ran)))
+  (expect-signals error (macroexpand-1 '(failpoints:with-failpoints ((nil :off)) 1))))
 
-(define-test global-change-inside-scope
-  :parent scope
-  (clean
-    ;; *ARMED* must change globally even while a scope is active.
-    (fp:with-failpoints ((test/plain '(:return :x)))
-      (fp:enable-failpoint 'test/two-values '(:return :global)))
-    (is eq :global (two-values))
-    (fp:with-failpoints ((test/plain '(:return :x)))
-      (fp:disable-failpoint 'test/two-values))
-    (is equal '(1 2) (multiple-value-list (two-values)))))
-
-(define-test scoped-invalid-spec
-  :parent scope
-  (clean
-    (let ((ran nil))
-      (fail (fp:with-failpoints ((test/plain :off) (test/two-values '(:explode)))
-              (setf ran t))
-          'fp:invalid-failpoint-action)
-      (false ran)))
-  (fail (macroexpand-1 '(fp:with-failpoints ((nil :off)) 1))))
-
-(define-test call-with-failpoints
-  :parent scope
-  (clean
-    (is eq :x (fp:call-with-failpoints '((test/plain (:return :x) :times 1))
-                                       #'plain-site))))
+(deftest call-with-failpoints
+    (:suite scope :claim "CALL-WITH-FAILPOINTS takes specs as lists and a function, and returns its values")
+  (expect-equal :x (failpoints:call-with-failpoints '((test/plain (:return :x) :times 1))
+                                                    #'plain-site))
+  (expect-values '(1 2) (failpoints:call-with-failpoints '() #'two-values)))
 
 ;;; Threads
 
-(define-test scope-is-per-thread
-  :parent scope
-  (clean
-    (fp:with-failpoints ((test/plain '(:return :mine)))
-      (is eq :mine (plain-site))
-      ;; A thread started inside the scope does not inherit it.
-      (is eq :normal (in-thread #'plain-site))
-      (is eq nil (in-thread (lambda () (fp:failpoint-enabled-p 'test/plain)))))
-    ;; A scope in another thread does not leak into this one.
-    (let ((inside (bt:make-semaphore)) (release (bt:make-semaphore)))
-      (let ((thread (bt:make-thread
-                     (lambda ()
-                       (fp:with-failpoints ((test/plain '(:return :theirs)))
-                         (bt:signal-semaphore inside)
-                         (bt:wait-on-semaphore release)
-                         (plain-site))))))
-        (bt:wait-on-semaphore inside)
-        (is eq :normal (plain-site))
-        (bt:signal-semaphore release)
-        (is eq :theirs (bt:join-thread thread))))))
+(deftest scope-is-per-thread
+    (:suite scope :claim "A scope is seen only by its own thread: not by threads it starts, and not by others")
+  (failpoints:with-failpoints ((test/plain '(:return :mine)))
+    (expect-equal :mine (plain-site))
+    (expect-equal :normal (in-thread #'plain-site))
+    (expect-equal nil (in-thread (lambda () (failpoints:failpoint-enabled-p 'test/plain)))))
+  (let ((inside (bt:make-semaphore)) (release (bt:make-semaphore)))
+    (let ((thread (bt:make-thread
+                   (lambda ()
+                     (failpoints:with-failpoints ((test/plain '(:return :theirs)))
+                       (bt:signal-semaphore inside)
+                       (bt:wait-on-semaphore release)
+                       (plain-site))))))
+      (bt:wait-on-semaphore inside)
+      (expect-equal :normal (plain-site))
+      (bt:signal-semaphore release)
+      (expect-equal :theirs (bt:join-thread thread)))))
 
-(define-test global-is-shared
-  :parent scope
-  (clean
-    (fp:enable-failpoint 'test/plain '(:return :global))
-    (is eq :global (in-thread #'plain-site))))
+(deftest global-is-shared
+    (:suite scope :claim "A global configuration is seen by every thread")
+  (failpoints:enable-failpoint 'test/plain '(:return :global))
+  (expect-equal :global (in-thread #'plain-site)))
 
-(defun hammer (threads calls fn)
-  "Call FN CALLS times in each of THREADS threads; total number of non-:NORMAL results."
+(defun hammer (threads calls function)
+  "Call FUNCTION CALLS times in each of THREADS threads at once; the number
+of calls that didn't return :NORMAL."
   (let ((workers (loop repeat threads
                        collect (bt:make-thread
                                 (lambda () (loop repeat calls
-                                                 count (not (eq (funcall fn) :normal))))))))
+                                                 count (not (eq (funcall function) :normal))))))))
     (reduce #'+ (mapcar #'bt:join-thread workers))))
 
-(define-test concurrent-counters
-  :parent scope
-  (clean
-    ;; :TIMES, :AFTER and the hit counts stay exact under contention.
-    (fp:enable-failpoint 'test/plain '(:return :x) :after 100 :times 250)
-    (is = 250 (hammer 8 2000 #'plain-site))
-    (let ((site (fp:find-failpoint 'test/plain)))
-      (is = 16000 (getf site :hits))
-      (is = 250 (getf site :triggers)))))
+(deftest concurrent-counters-stay-exact
+    (:suite scope :trials 30 :evidence (:max-failure-rate 1/10)
+     :claim ":AFTER, :TIMES and the hit and trigger counts stay exact when several threads hit one site at once")
+  (with-factors ((threads (integers 2 8))
+                 (calls (integers 50 1500))
+                 (after (integers 0 300))
+                 (times (integers 0 400)))
+    (failpoints:enable-failpoint 'test/plain '(:return :x) :after after :times times)
+    (let ((total (* threads calls))
+          (fired (hammer threads calls #'plain-site)))
+      (expect-equal (min times (max 0 (- total after))) fired)
+      (expect-equal total (hits-of 'test/plain))
+      (expect-equal fired (triggers-of 'test/plain)))))
 
-(define-test concurrent-scopes
-  :parent scope
-  (clean
-    ;; Each thread's scope has its own :TIMES counter: 8 threads x 3 firings.
-    (let ((total 0) (lock (bt:make-lock)))
-      (mapc #'bt:join-thread
-            (loop repeat 8
-                  collect (bt:make-thread
-                           (lambda ()
-                             (let ((n (fp:with-failpoints ((test/plain '(:return :x) :times 3))
-                                        (count :fired (run-n 10 #'plain-site)))))
-                               (bt:with-lock-held (lock) (incf total n)))))))
-      (is = 24 total))))
+(deftest concurrent-scopes-are-separate
+    (:suite scope :claim "Each thread's scope keeps its own :TIMES count: eight threads, three firings each")
+  (let ((total 0) (lock (bt:make-lock)))
+    (mapc #'bt:join-thread
+          (loop repeat 8
+                collect (bt:make-thread
+                         (lambda ()
+                           (let ((n (failpoints:with-failpoints ((test/plain '(:return :x) :times 3))
+                                      (count :fired (run-n 10 #'plain-site)))))
+                             (bt:with-lock-held (lock) (incf total n)))))))
+    (expect-equal 24 total)))
