@@ -61,7 +61,8 @@
                     (failpoints:with-failpoints ((test/plain :off) (test/two-values '(:explode)))
                       (setf ran t)))
     (expect (not ran)))
-  (expect-signals error (macroexpand-1 '(failpoints:with-failpoints ((nil :off)) 1))))
+  (expect-signals error (macroexpand-1 '(failpoints:with-failpoints ((nil :off)) 1)))
+  (expect-signals error (macroexpand-1 '(failpoints:with-failpoints (("name" :off)) 1))))
 
 (deftest call-with-failpoints
     (:suite scope :claim "CALL-WITH-FAILPOINTS takes specs as lists and a function, and returns its values")

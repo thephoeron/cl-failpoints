@@ -17,7 +17,8 @@
     (expect (member 'test/plain names))
     (expect-equal names (sort (copy-list names) #'string<
                               :key (lambda (n) (format nil "~A::~A"
-                                                       (package-name (symbol-package n))
+                                                       (let ((p (symbol-package n)))
+                                                         (if p (package-name p) ""))
                                                        (symbol-name n))))
                   :description "sorted by package and name"))
   (expect-equal nil (failpoints:find-failpoint 'test/never-defined)))
@@ -128,7 +129,8 @@
                  (:sleep 1 2) (:call) (:call 3) (:invoke-restart) (:invoke-restart 3)))
     (expect-signals failpoints:invalid-failpoint-action
                     (failpoints:enable-failpoint 'test/plain bad)))
-  (dolist (modifiers '((:probability 2) (:probability -1/2) (:times -1) (:after 1.5) (:when 3)))
+  (dolist (modifiers '((:probability 2) (:probability -1/2) (:probability "half") (:times -1)
+                       (:after 1.5) (:when 3)))
     (expect-signals failpoints:invalid-failpoint-action
                     (apply #'failpoints:enable-failpoint 'test/plain :off modifiers)))
   (expect-signals error (failpoints:enable-failpoint nil :off))
@@ -264,3 +266,14 @@ WHEN-EVEN-P, a :WHEN predicate for even keys, does on hits with KEYS:
       (let ((u (cl-failpoints::%random-unit)))
         (expect-equal (prng-float oracle) u)
         (expect (and (<= 0 u) (< u 1)))))))
+
+(defun loose-site ()
+  "A site whose name is an uninterned symbol."
+  (failpoints:failpoint #:loose :loose))
+
+(deftest uninterned-site-names
+    (:suite core :claim "A site may be named by an uninterned symbol; LIST-FAILPOINTS still lists and sorts it")
+  (failpoints:with-failpoints () (loose-site))
+  (let ((names (mapcar (lambda (p) (getf p :name)) (failpoints:list-failpoints))))
+    (expect (find "LOOSE" names :key #'symbol-name :test #'string=))
+    (expect (null (symbol-package (find "LOOSE" names :key #'symbol-name :test #'string=))))))

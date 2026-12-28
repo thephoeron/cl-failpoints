@@ -240,3 +240,16 @@ has it LOCKED."
   (expect-equal nil cl-failpoints::*observer*)
   (expect-equal nil cl-failpoints::*scoped*)
   (expect-equal '(:wrote 1) (write-block 1)))
+
+(defun under-anonymous-restart ()
+  "Hits TEST/PLAIN with an anonymous restart and the restart NAMED-ONE visible."
+  (restart-case
+      (restart-case (plain-site)
+        (nil () :report "An anonymous restart." nil))
+    (named-one () nil)))
+
+(deftest recorded-restarts-are-named
+    (:suite sweep :claim "The restarts recorded at a hit leave out anonymous restarts and the caller's own")
+  (with-simple-restart (callers-restart "The caller's own.")
+    (let ((hits (failpoints:record-failpoint-hits #'under-anonymous-restart)))
+      (expect-equal '(named-one) (getf (first hits) :restarts)))))

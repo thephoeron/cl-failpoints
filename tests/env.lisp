@@ -30,6 +30,7 @@
   (expect-equal '((test/plain (:return 1 -2 3/4 :k nil))) (parse "test/plain=return(1, -2, 3/4, :k, nil)"))
   (expect-equal '((test/plain (:return))) (parse "test/plain=return()"))
   (expect-equal '((test/plain (:sleep 0.5d0))) (parse "test/plain=sleep(0.5)"))
+  (expect-equal '((test/plain (:return 1d-3 -1d3 1.5d2))) (parse "test/plain=return(1e-3, -1e+3, 1.5e2)"))
   (expect-equal '((test/plain (:call list))) (parse "test/plain=call(cl:list)"))
   (expect-equal '((test/plain (:invoke-restart use-value 7))) (parse "test/plain=invoke-restart(use-value,7)")))
 
@@ -81,7 +82,8 @@
                  "test/plain=off(1)" "test/plain=150%off" "test/plain=1.5*off" "test/plain=1*1*off"
                  "test/plain=sleep(-1)" "test/plain=error()" "no-such-package-xyz::foo=off"
                  "test/plain=return(cl:::list)" "test/plain=return(:)" "test/plain=return(cl:)"
-                 "test/plain=" "=off" "test/plain=return(1,)"))
+                 "test/plain=" "=off" "test/plain=return(1,)" "test/plain=return(1.)"
+                 "test/plain=return(1.e5)"))
     (expect (error-position bad) bad))
   (let ((e (spec-error "test/plain=explode")))
     (expect-equal "test/plain=explode" (failpoints:invalid-failpoint-spec-spec e))
